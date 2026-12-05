@@ -31,7 +31,7 @@ export const MIN_PARTICIPANTS = 2
 export const DEFAULT_MAX_ROUNDS = 5
 /** Lobby / after game — long enough to grab a snack and reopen the browser. */
 const DISCONNECT_GRACE_MS = 20 * 60 * 1000
-const HOST_TRANSFER_AFTER_MS = 90_000
+const HOST_TRANSFER_AFTER_MS = 3 * 60_000
 const ROOM_IDLE_MS = 12 * 60 * 60 * 1000
 
 const rooms = new Map<string, Room>()
