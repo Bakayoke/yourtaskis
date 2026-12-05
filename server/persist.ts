@@ -71,7 +71,7 @@ async function redisBackend(url: string): Promise<Backend> {
     async load() {
       const raw = await client.get(key)
       if (!raw) return null
-      return JSON.parse(typeof raw === 'string' ? raw : raw.toString()) as PersistedSnapshot
+      return JSON.parse(typeof raw === 'string' ? raw : String(raw)) as PersistedSnapshot
     },
     async save(snapshot) {
       const ttlSec = 60 * 60 * 48
@@ -233,7 +233,7 @@ export async function loadRoomRecord(code: string): Promise<Room | null> {
   try {
     const raw = await redis.get(ROOM_KEY(c))
     if (!raw) return null
-    return JSON.parse(typeof raw === 'string' ? raw : raw.toString()) as Room
+    return JSON.parse(typeof raw === 'string' ? raw : String(raw)) as Room
   } catch (e) {
     lastError = e instanceof Error ? e.message : 'room load failed'
     console.error('loadRoomRecord failed', e)

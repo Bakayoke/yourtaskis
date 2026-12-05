@@ -1,6 +1,7 @@
 import express from 'express'
 import cors from 'cors'
 import { createServer } from 'node:http'
+import { existsSync } from 'node:fs'
 import { access } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -174,7 +175,8 @@ app.get('/api/admin/stats', async (req, res) => {
     res.status(503).json({ error: 'Admin stats not configured (set ADMIN_STATS_TOKEN)' })
     return
   }
-  const token = String(req.query.token ?? '')
+  const header = req.headers['x-admin-token']
+  const token = String((typeof header === 'string' && header) || req.query.token || '')
   if (!verifyAdminStatsToken(token)) {
     res.status(401).json({ error: 'Unauthorized' })
     return
@@ -512,8 +514,10 @@ setInterval(() => {
   pruneIdleRooms()
 }, 30_000)
 
-if (isProd) {
-  const dist = path.join(__dirname, '../client/dist')
+// The client is served by Cloudflare; only serve a local build if one exists.
+const clientDist = path.join(__dirname, '../client/dist')
+if (isProd && existsSync(path.join(clientDist, 'index.html'))) {
+  const dist = clientDist
   app.use(express.static(dist))
   app.get('/{*path}', (_req, res) => {
     res.sendFile(path.join(dist, 'index.html'))
