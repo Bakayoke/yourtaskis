@@ -61,6 +61,10 @@ import {
   crowdVote,
   finishCrowdVoting,
 } from './rooms.js'
+import { sessionTokenFor } from './sessionTokens.js'
+import { hardenSocket, installProcessGuards } from './socketGuard.js'
+
+installProcessGuards()
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PORT = Number(process.env.PORT) || 3001
@@ -191,11 +195,18 @@ app.get('/api/admin/stats', async (req, res) => {
 })
 
 io.on('connection', (socket) => {
-  function bindingFrom(payload?: { code?: unknown; roomCode?: unknown; playerId?: unknown }) {
+  hardenSocket(socket)
+
+  function bindingFrom(payload?: {
+    code?: unknown
+    roomCode?: unknown
+    playerId?: unknown
+    sessionToken?: unknown
+  }) {
     let binding = getBinding(socket.id)
     const code = payload?.roomCode ?? payload?.code
     if (!binding && code && payload?.playerId) {
-      const rebound = reconnectSocket(String(code), String(payload.playerId), socket.id)
+      const rebound = reconnectSocket(String(code), String(payload.playerId), socket.id, payload.sessionToken)
       if (!('error' in rebound)) binding = getBinding(socket.id)
     }
     return binding
@@ -205,9 +216,10 @@ io.on('connection', (socket) => {
     try {
       const name = String(payload?.name ?? '')
       const { room, playerId } = createRoom(name, socket.id)
+      const sessionToken = sessionTokenFor(room, playerId)
       persistNow()
       await flushPersist()
-      ack?.({ ok: true, playerId, room: toPublicRoom(room, playerId) })
+      ack?.({ ok: true, playerId, room: toPublicRoom(room, playerId), sessionToken })
       broadcastRoom(room.code)
     } catch (e) {
       console.error(e)
@@ -228,6 +240,7 @@ io.on('connection', (socket) => {
         ok: true,
         playerId: result.playerId,
         room: toPublicRoom(result.room, result.playerId),
+        sessionToken: sessionTokenFor(result.room, result.playerId),
       })
       broadcastRoom(result.room.code)
     } catch (e) {
@@ -240,7 +253,7 @@ io.on('connection', (socket) => {
     try {
       const code = String(payload?.code ?? '')
       await syncRoomFromStore(code)
-      const result = reconnectSocket(code, String(payload?.playerId ?? ''), socket.id)
+      const result = reconnectSocket(code, String(payload?.playerId ?? ''), socket.id, payload?.sessionToken)
       if ('error' in result) {
         ack?.({ ok: false, error: result.error })
         return
@@ -250,6 +263,7 @@ io.on('connection', (socket) => {
         ok: true,
         playerId: binding!.playerId,
         room: toPublicRoom(result, binding!.playerId),
+        sessionToken: sessionTokenFor(result, binding!.playerId),
       })
       broadcastRoom(result.code)
     } catch (e) {
