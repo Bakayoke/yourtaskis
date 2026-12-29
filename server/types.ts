@@ -76,6 +76,8 @@ export type Room = {
   maxRounds: number
   currentChallengeId: string | null
   phaseEndsAt: number
+  /** When the current judging phase began (late drafts are accepted briefly). */
+  judgingStartedAt?: number
   submissions: Submission[]
   /** Current round scores before reveal (host only sees during judging) */
   roundScores: Record<string, number>

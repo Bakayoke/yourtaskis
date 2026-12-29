@@ -55,6 +55,7 @@ import {
   startGame,
   submitResponse,
   toPublicRoom,
+  transferAbsentHosts,
   voteNextType,
   setDeck,
   skipUpcomingChallenge,
@@ -509,6 +510,10 @@ setInterval(() => {
     broadcastRoom(room.code)
   }
 }, 250)
+
+setInterval(() => {
+  for (const code of transferAbsentHosts()) broadcastRoom(code)
+}, 10_000)
 
 setInterval(() => {
   pruneIdleRooms()

@@ -1,4 +1,4 @@
-import { Component, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DrawCanvas } from './DrawCanvas'
 import { useHostScores } from './useHostScores'
 import { WinnerReveal } from './WinnerReveal'
@@ -231,6 +231,24 @@ export default function App() {
       setDrawDraft('')
     }
   }, [room?.status, room?.roundIndex])
+
+  // Time ran out or the host stopped the round: hand in whatever was drawn or written.
+  const openRound = useRef<number | null>(null)
+  useEffect(() => {
+    if (!room) return
+    const wasOpen = openRound.current === room.roundIndex
+    openRound.current = room.status === 'challenge' ? room.roundIndex : null
+    if (!wasOpen || room.status !== 'judging') return
+    if (room.youAreHost || room.youSubmitted || room.youPendingRound) return
+    const mode = room.challenge?.submissionMode
+    const draft = mode === 'draw' ? drawDraft : mode === 'text' ? textDraft.trim() : ''
+    if (!draft) return
+    void submitResponse(draft)
+      .then((res) => {
+        if (res.ok && res.room) setRoom(normalizePublicRoom(res.room))
+      })
+      .catch(() => null)
+  }, [room, drawDraft, textDraft])
 
   const joinLink = useMemo(() => (room ? joinUrl(room.code) : ''), [room])
 
