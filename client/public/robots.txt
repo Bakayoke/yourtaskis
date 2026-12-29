@@ -31,3 +31,5 @@ Disallow: /
 
 User-agent: Applebot-Extended
 Disallow: /
+
+Sitemap: https://yourtaskis.com/sitemap.xml

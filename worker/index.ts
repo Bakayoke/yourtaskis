@@ -6,7 +6,7 @@ function injectJoinMeta(html: string, code: string, origin: string) {
   const title = `Gå med i Your Task Is — ${code}`
   const description = `Du är inbjuden till ett hemma-Bäst-i-Test. Anslut med koden ${code} på yourtaskis.com.`
   const url = `${origin}/?join=${encodeURIComponent(code)}`
-  const ogImage = `${origin}/og.svg`
+  const ogImage = `${origin}/og.png`
 
   const tags = `
     <title>${title}</title>
@@ -22,9 +22,10 @@ function injectJoinMeta(html: string, code: string, origin: string) {
     <meta name="twitter:description" content="${description}" />
     <meta name="twitter:image" content="${ogImage}" />`
 
+  // Drop the default tags first; previews use the first match they find.
   return html
+    .replace(/\s*<meta\s+(?:name="description"|property="og:[^"]*"|name="twitter:[^"]*")[^>]*>/g, '')
     .replace(/<title>[^<]*<\/title>/, tags)
-    .replace(/<meta\s+name="description"[^>]*\/?>/, '')
 }
 
 export default {
