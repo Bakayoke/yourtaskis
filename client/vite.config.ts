@@ -6,6 +6,12 @@ export default defineConfig({
   build: {
     crossOrigin: false,
     modulePreload: false,
+    rollupOptions: {
+      output: {
+        // Not "index-": index-mhM9b8v7.js is cached as HTML at Cloudflare since 2026-12-29.
+        entryFileNames: 'assets/app-[hash].js',
+      },
+    },
   },
   server: {
     port: 5173,
