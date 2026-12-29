@@ -32,11 +32,17 @@ export const DEFAULT_MAX_ROUNDS = 5
 /** Lobby / after game — long enough to grab a snack and reopen the browser. */
 const DISCONNECT_GRACE_MS = 20 * 60 * 1000
 const HOST_TRANSFER_AFTER_MS = 3 * 60_000
+/** Drafts sent automatically when the challenge closes may arrive this much later. */
+const LATE_SUBMIT_MS = 10_000
+/** With only two participants a vote is always a tie. */
+const MIN_CROWD_VOTERS = 3
 const ROOM_IDLE_MS = 12 * 60 * 60 * 1000
 
 const rooms = new Map<string, Room>()
 const socketToPlayer = new Map<string, { code: string; playerId: string }>()
 const disconnectTimers = new Map<string, ReturnType<typeof setTimeout>>()
+/** Room code → when we first noticed that its host had no live socket. */
+const hostAwaySince = new Map<string, number>()
 
 let onPersist: (() => void) | null = null
 let onBroadcast: ((code: string) => void) | null = null
@@ -85,6 +91,7 @@ function mergeRoomFromPersist(live: Room, persisted: Room) {
   live.maxRounds = persisted.maxRounds
   live.currentChallengeId = persisted.currentChallengeId
   live.phaseEndsAt = persisted.phaseEndsAt
+  live.judgingStartedAt = persisted.judgingStartedAt
   live.submissions = persisted.submissions
   live.roundScores = persisted.roundScores
   live.usedChallengeIds = persisted.usedChallengeIds
@@ -211,8 +218,9 @@ function refreshUpcomingChallenge(room: Room) {
   room.upcomingChallengeId = next.id
 }
 
-function judgingModeForRound(roundIndex: number): JudgingMode {
-  return roundIndex > 0 && roundIndex % 3 === 0 ? 'crowd' : 'host'
+function judgingModeForRound(room: Room): JudgingMode {
+  const crowdRound = room.roundIndex > 0 && room.roundIndex % 3 === 0
+  return crowdRound && participantCount(room) >= MIN_CROWD_VOTERS ? 'crowd' : 'host'
 }
 
 function crowdScoresFromVotes(room: Room): Record<string, number> {
@@ -412,7 +420,7 @@ function beginChallenge(room: Room, challengeId: string) {
   room.submissions = []
   room.roundScores = {}
   room.crowdVotes = {}
-  room.judgingMode = judgingModeForRound(room.roundIndex)
+  room.judgingMode = judgingModeForRound(room)
   resetRoundMeta(room)
   room.status = 'challenge'
   room.upcomingChallengeId = null
@@ -425,8 +433,70 @@ function beginChallenge(room: Room, challengeId: string) {
 function moveToJudging(room: Room) {
   room.status = 'judging'
   room.phaseEndsAt = 0
+  room.judgingStartedAt = Date.now()
   room.roundScores = {}
   room.crowdVotes = {}
+}
+
+/** The roster shrank mid-round: don't keep waiting for someone who is gone. */
+function settleRound(room: Room) {
+  const active = activeParticipants(room)
+  if (active.length === 0) return
+  if (room.status !== 'challenge' && room.status !== 'judging') return
+  if (room.judgingMode === 'crowd' && active.length < MIN_CROWD_VOTERS) {
+    room.judgingMode = 'host'
+    room.crowdVotes = {}
+  }
+  if (room.status === 'challenge') {
+    if (allParticipantsSubmitted(room)) moveToJudging(room)
+  } else if (room.judgingMode === 'crowd') {
+    tryFinishCrowdVoting(room)
+  } else if (active.every((p) => room.roundScores[p.id] != null)) {
+    moveToScores(room)
+  }
+}
+
+function makeHost(room: Room, playerId: string) {
+  const previous = hostOf(room)
+  room.hostId = playerId
+  const next = hostOf(room)
+  if (next) next.pendingRound = false
+  // A returning host plays along from the next round.
+  if (previous && room.status !== 'lobby') previous.pendingRound = true
+  hostAwaySince.delete(room.code)
+}
+
+/** Hand over rooms whose host has been gone too long. Returns the changed codes. */
+export function transferAbsentHosts(now = Date.now()): string[] {
+  const changed: string[] = []
+  for (const code of hostAwaySince.keys()) {
+    if (!rooms.has(code)) hostAwaySince.delete(code)
+  }
+  for (const room of rooms.values()) {
+    if (hasActiveSocket(room.code, room.hostId)) {
+      hostAwaySince.delete(room.code)
+      continue
+    }
+    const since = hostAwaySince.get(room.code)
+    if (since == null) {
+      hostAwaySince.set(room.code, now)
+      continue
+    }
+    if (now - since < HOST_TRANSFER_AFTER_MS) continue
+    const next = room.players.find((p) => p.id !== room.hostId && hasActiveSocket(room.code, p.id))
+    if (!next) continue
+    makeHost(room, next.id)
+    settleRound(room)
+    touch(room)
+    changed.push(room.code)
+  }
+  return changed
+}
+
+/** An upcoming challenge the host wrote themselves; must not be replaced silently. */
+function queuedCustomId(room: Room): string | null {
+  const id = room.upcomingChallengeId
+  return id && room.customChallenges[id] ? id : null
 }
 
 function isHost(room: Room, playerId: string) {
@@ -626,7 +696,7 @@ export function handleDisconnect(socketId: string) {
         (x) => x.id !== r.hostId && hasActiveSocket(r.code, x.id),
       )
       if (next) {
-        r.hostId = next.id
+        makeHost(r, next.id)
       }
     }
 
@@ -639,6 +709,7 @@ export function handleDisconnect(socketId: string) {
     onBroadcast?.(r.code)
   }, player.id === room.hostId ? HOST_TRANSFER_AFTER_MS : DISCONNECT_GRACE_MS)
 
+  t.unref()
   disconnectTimers.set(key, t)
 }
 
@@ -680,8 +751,9 @@ export function startGame(code: string, playerId: string) {
 
   room.roundIndex = 1
   activatePendingPlayers(room)
-  const next = pickNextChallenge(room.usedChallengeIds, { deckId: room.deckId })
-  beginChallenge(room, next.id)
+  const nextId =
+    queuedCustomId(room) ?? pickNextChallenge(room.usedChallengeIds, { deckId: room.deckId }).id
+  beginChallenge(room, nextId)
   touch(room)
   void recordGameStarted().catch((err) => console.error('recordGameStarted failed', err))
   return room
@@ -702,7 +774,9 @@ export function submitResponse(code: string, playerId: string, payload: string) 
   const room = getRoom(code)
   if (!room) return { error: 'Rummet finns inte' as const }
   if (isHost(room, playerId)) return { error: 'Testledaren deltar inte i testet' as const }
-  if (room.status !== 'challenge') return { error: 'Inget aktivt test' as const }
+  const justClosed =
+    room.status === 'judging' && Date.now() - (room.judgingStartedAt ?? 0) < LATE_SUBMIT_MS
+  if (room.status !== 'challenge' && !justClosed) return { error: 'Inget aktivt test' as const }
 
   const player = room.players.find((p) => p.id === playerId)
   if (player?.pendingRound) return { error: 'Du går med från nästa test' as const }
@@ -727,7 +801,7 @@ export function submitResponse(code: string, playerId: string, payload: string) 
   }
   room.submissions.push(submission)
 
-  if (allParticipantsSubmitted(room)) {
+  if (room.status === 'challenge' && allParticipantsSubmitted(room)) {
     moveToJudging(room)
   }
 
@@ -823,7 +897,7 @@ export function voteNextType(code: string, playerId: string, vote: TypeVote) {
   if (!allowed.includes(vote)) return { error: 'Ogiltig röst' as const }
 
   room.typeVotes[playerId] = vote
-  if (room.status === 'scores' && !roundsComplete(room)) {
+  if (!roundsComplete(room) && !queuedCustomId(room)) {
     refreshUpcomingChallenge(room)
   }
   touch(room)
@@ -966,16 +1040,10 @@ export function leaveParty(code: string, playerId: string) {
   if (!player) return { error: 'Spelaren hittades inte' as const }
 
   if (playerId === room.hostId) {
-    if (room.status === 'lobby') {
-      const others = room.players.filter((p) => p.id !== playerId)
-      if (others.length === 0) return closeLobby(code, playerId)
-      applyLiveConnectionState(room)
-      const nextHost =
-        others.find((p) => hasActiveSocket(room.code, p.id)) ?? others[0]!
-      room.hostId = nextHost.id
-    } else if (room.status !== 'finished') {
-      return { error: 'Testledaren avslutar spelet i menyn eller startar om från lobbyn' as const }
-    }
+    const others = room.players.filter((p) => p.id !== playerId)
+    if (others.length === 0) return deleteRoom(room)
+    const nextHost = others.find((p) => hasActiveSocket(room.code, p.id)) ?? others[0]!
+    makeHost(room, nextHost.id)
   }
 
   cancelDisconnectTimer(code, playerId)
@@ -987,6 +1055,7 @@ export function leaveParty(code: string, playerId: string) {
   }
 
   room.players = room.players.filter((p) => p.id !== playerId)
+  settleRound(room)
   touch(room)
   return { room, left: true as const }
 }
@@ -1015,6 +1084,20 @@ export function removePlayer(code: string, hostId: string, targetId: string) {
   return { room, kickedSocketIds }
 }
 
+function deleteRoom(room: Room) {
+  const { code } = room
+  for (const player of room.players) {
+    cancelDisconnectTimer(code, player.id)
+  }
+  for (const [socketId, binding] of socketToPlayer.entries()) {
+    if (binding.code === code) socketToPlayer.delete(socketId)
+  }
+  rooms.delete(code)
+  void deleteRoomRecord(code)
+  onPersist?.()
+  return { closed: true as const, code }
+}
+
 export function closeLobby(code: string, playerId: string) {
   const room = getRoom(code)
   if (!room) return { error: 'Rummet finns inte' as const }
@@ -1023,18 +1106,7 @@ export function closeLobby(code: string, playerId: string) {
     return { error: 'Kan bara avsluta lobbyn innan spelet startat' as const }
   }
 
-  for (const player of room.players) {
-    cancelDisconnectTimer(code, player.id)
-  }
-
-  for (const [socketId, binding] of socketToPlayer.entries()) {
-    if (binding.code === code) socketToPlayer.delete(socketId)
-  }
-
-  rooms.delete(code)
-  void deleteRoomRecord(code)
-  onPersist?.()
-  return { closed: true as const, code }
+  return deleteRoom(room)
 }
 
 export function endGame(code: string, playerId: string) {
@@ -1083,6 +1155,8 @@ export function toPublicRoom(room: Room, viewerId: string): PublicRoom {
   const viewer = room.players.find((p) => p.id === viewerId)
   const parts = participants(room)
   const active = activeParticipants(room)
+  // Someone who took over as host mid-game keeps their place on the scoreboard.
+  const scored = room.players.filter((p) => !p.pendingRound && (p.id !== room.hostId || p.score > 0))
 
   let submissions = room.submissions.map((s) => ({
     playerId: s.playerId,
@@ -1097,14 +1171,14 @@ export function toPublicRoom(room: Room, viewerId: string): PublicRoom {
 
   const roundScores =
     room.status === 'scores' || room.status === 'finished'
-      ? active.map((p) => ({
+      ? scored.filter((p) => p.id !== room.hostId || room.roundScores[p.id] != null).map((p) => ({
           playerId: p.id,
           name: p.name,
           points: room.roundScores[p.id] ?? 0,
         }))
       : null
 
-  const scores = [...active]
+  const scores = [...scored]
     .sort((a, b) => b.score - a.score)
     .map((p) => ({ playerId: p.id, name: p.name, score: p.score }))
 

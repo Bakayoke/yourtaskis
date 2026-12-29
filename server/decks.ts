@@ -12,7 +12,9 @@ export type DeckId = 'classic' | 'family' | 'mild' | 'wild' | 'creative' | 'newy
 
 export const DECK_IDS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative', 'newyear']
 
-const SPICY = /shot|fylla|stripp|sex|alkohol|nsfw|öl|vin|drick/i
+/** Whole words only: a bare "vin" would also hit "vinner", and "öl" hits "följ". */
+const SPICY =
+  /(?<!\p{L})(?:shot(?:s|ta\p{L}*)?|fylla|stripp\p{L}*|sex|sexig\p{L}*|alkohol\p{L}*|nsfw|öl(?:en|et|glas\p{L}*|burk\p{L}*)?|vin(?:et|glas\p{L}*|flask\p{L}*)?|drick\p{L}*)(?!\p{L})/iu
 
 export function normalizeDeckId(value: unknown): DeckId {
   if (typeof value === 'string' && (DECK_IDS as string[]).includes(value)) {
