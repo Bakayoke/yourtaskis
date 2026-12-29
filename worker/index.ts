@@ -36,6 +36,15 @@ export default {
     const response = await env.ASSETS.fetch(request)
     const type = response.headers.get('content-type') ?? ''
 
+    // A missing script must not be answered with the start page: during a rollout
+    // that HTML would be cached for a year under the script's name.
+    if (url.pathname.startsWith('/assets/') && type.includes('text/html')) {
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'content-type': 'text/plain;charset=UTF-8', 'cache-control': 'no-store' },
+      })
+    }
+
     if (!join || join.length !== 4 || !type.includes('text/html')) {
       return response
     }
