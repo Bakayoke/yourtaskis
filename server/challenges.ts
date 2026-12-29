@@ -3,6 +3,7 @@ import type { Challenge, ChallengeType, SubmissionMode } from './challengeTypes.
 import type { DeckId } from './decks.js'
 import { challengeMatchesDeck, normalizeDeckId } from './decks.js'
 import { generatedChallenges } from './challenges/generated.js'
+import { newYearChallenges } from './challenges/newYear.js'
 import { localizeChallengesSv } from './challenges/localizeSv.js'
 import { defaultTimer } from './challenges/timers.js'
 
@@ -271,6 +272,7 @@ export const starterChallenges: Challenge[] = localizeChallengesSv(starterChalle
 export const allChallenges: Challenge[] = [
   ...starterChallenges,
   ...localizeChallengesSv(generatedChallenges),
+  ...newYearChallenges,
 ]
 
 /** Hand-picked + partyGold block (c-301+) — picked more often. */
@@ -306,11 +308,10 @@ export function pickNextChallenge(usedIds: string[], options?: PickChallengeOpti
   const preferredType = options?.preferredType
   const deckId = normalizeDeckId(options?.deckId)
   const unused = allChallenges.filter((c) => !usedIds.includes(c.id))
-  let pool = unused.length > 0 ? unused : allChallenges
-  if (deckId !== 'classic') {
-    const decked = pool.filter((c) => challengeMatchesDeck(c, deckId))
-    if (decked.length > 0) pool = decked
-  }
+  let pool = unused.filter((c) => challengeMatchesDeck(c, deckId))
+  // Slut på listan → ordinarie test, aldrig säsongstest från en annan lista
+  if (pool.length === 0) pool = unused.filter((c) => !c.onlyDeck)
+  if (pool.length === 0) pool = allChallenges.filter((c) => !c.onlyDeck)
   if (preferredType) {
     const typed = pool.filter((c) => c.type === preferredType)
     if (typed.length > 0) pool = typed

@@ -1,6 +1,6 @@
 export type RoomStatus = 'lobby' | 'challenge' | 'judging' | 'scores' | 'finished'
 
-export type DeckId = 'classic' | 'family' | 'mild' | 'wild' | 'creative'
+export type DeckId = 'classic' | 'family' | 'mild' | 'wild' | 'creative' | 'newyear'
 export type JudgingMode = 'host' | 'crowd'
 
 export type ChallengeType = 'speed' | 'creative' | 'subjective' | 'endurance'

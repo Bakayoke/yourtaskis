@@ -8,9 +8,9 @@ function submissionModeFor(challenge: Challenge): SubmissionMode {
   return 'physical'
 }
 
-export type DeckId = 'classic' | 'family' | 'mild' | 'wild' | 'creative'
+export type DeckId = 'classic' | 'family' | 'mild' | 'wild' | 'creative' | 'newyear'
 
-export const DECK_IDS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative']
+export const DECK_IDS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative', 'newyear']
 
 const SPICY = /shot|fylla|stripp|sex|alkohol|nsfw|öl|vin|drick/i
 
@@ -22,6 +22,8 @@ export function normalizeDeckId(value: unknown): DeckId {
 }
 
 export function challengeMatchesDeck(challenge: Challenge, deckId: DeckId): boolean {
+  if (challenge.onlyDeck) return challenge.onlyDeck === deckId
+  if (deckId === 'newyear') return false
   if (deckId === 'classic') return true
 
   const mode = submissionModeFor(challenge)

@@ -41,7 +41,7 @@ export function normalizePublicRoom(room: PublicRoom): PublicRoom {
   }
 }
 
-const DECK_IDS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative']
+const DECK_IDS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative', 'newyear']
 
 export function normalizeDeckId(value: unknown): DeckId {
   if (typeof value === 'string' && (DECK_IDS as string[]).includes(value)) {

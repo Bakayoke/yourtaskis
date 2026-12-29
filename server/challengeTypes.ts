@@ -10,4 +10,6 @@ export interface Challenge {
   /** Undefined = testledaren avslutar när det är klart */
   timeLimitSeconds?: number
   submissionMode?: SubmissionMode
+  /** Satt = testet dras bara när just den spellistan är vald (säsongstest) */
+  onlyDeck?: 'newyear'
 }

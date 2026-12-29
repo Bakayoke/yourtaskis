@@ -4,7 +4,7 @@ import { fill, type Ui } from './i18n'
 import { normalizeDeckId } from './roomUtils'
 import type { DeckId } from './types'
 
-const DECKS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative']
+const DECKS: DeckId[] = ['classic', 'family', 'mild', 'wild', 'creative', 'newyear']
 
 type Props = {
   deckId: DeckId
@@ -22,6 +22,7 @@ function deckLabel(deckId: DeckId, ui: Ui) {
     mild: ui.deckMild,
     wild: ui.deckWild,
     creative: ui.deckCreative,
+    newyear: ui.deckNewYear,
   }
   return map[deckId]
 }
